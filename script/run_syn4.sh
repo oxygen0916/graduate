@@ -1,12 +1,18 @@
 #!/bin/bash
 
-root_dir="datasets/Synthetic4Relight/"
+root_dir="../graduate datasets/Synthetic4Relight/"
 list="air_baloons chair hotdog jugs"
+
+# IntrinsicAnything albedo/specular 监督 (Synthetic4Relight 自带 GT，可选择性使用)
+ALBEDO_DIR="../IntrinsicAnything/run_out_albedo"
+SPECULAR_DIR="../IntrinsicAnything/run_out_specular"
+LAMBDA_ALBEDO=0.1
+LAMBDA_SPECULAR=0.1
 
 for i in $list
 do
     python train.py --eval \
-        -s ${root_dir}${i} \
+        -s "${root_dir}${i}" \
         -m output/Syn4Relight/${i}/3dgs \
         --lambda_normal_render_depth 0.01 \
         --lambda_normal_smooth 0.02 \
@@ -20,7 +26,7 @@ do
         -c output/Syn4Relight/${i}/3dgs/chkpnt30000.pth
 
     python train.py --eval \
-        -s ${root_dir}${i} \
+        -s "${root_dir}${i}" \
         -m output/Syn4Relight/${i}/neilf \
         -c output/Syn4Relight/${i}/3dgs/chkpnt30000.pth \
         --save_training_vis \
@@ -38,7 +44,11 @@ do
         --lambda_light 0.01 \
         -t neilf --sample_num 64 \
         --save_training_vis_iteration 200 \
-        --lambda_env_smooth 0.01
+        --lambda_env_smooth 0.01 \
+        --albedo_dir "${ALBEDO_DIR}" \
+        --specular_dir "${SPECULAR_DIR}" \
+        --lambda_albedo ${LAMBDA_ALBEDO} \
+        --lambda_specular ${LAMBDA_SPECULAR}
     
     python eval_nvs.py --eval \
         -m output/Syn4Relight/${i}/neilf \

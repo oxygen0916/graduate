@@ -25,7 +25,9 @@ class LPIPS(nn.Module):
 
         # linear layers
         self.lin = LinLayers(self.net.n_channels_list)
-        self.lin.load_state_dict(get_state_dict(net_type, version))
+        state_dict = get_state_dict(net_type, version)
+        if state_dict is not None:
+            self.lin.load_state_dict(state_dict)
 
     def forward(self, x: torch.Tensor, y: torch.Tensor):
         feat_x, feat_y = self.net(x), self.net(y)

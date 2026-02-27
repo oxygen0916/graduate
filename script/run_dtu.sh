@@ -1,13 +1,19 @@
 #!/bin/bash
 
-root_dir="datasets/neilfpp/data_dtu/DTU_scan"
+root_dir="../graduate datasets/data_dtu/DTU_scan"
 list="24 37 40 55 63 65 69 83 97 105 106 110 114 118 122"
 # list="24"
+
+# IntrinsicAnything albedo/specular 监督 (需先运行 IntrinsicAnything 推理得到 run_out_albedo, run_out_specular)
+ALBEDO_DIR="../IntrinsicAnything/run_out_albedo"
+SPECULAR_DIR="../IntrinsicAnything/run_out_specular"
+LAMBDA_ALBEDO=0.1
+LAMBDA_SPECULAR=0.1
 
 for i in $list
 do
     python train.py --eval \
-        -s ${root_dir}${i} \
+        -s "${root_dir}${i}" \
         -m output/dtu/${i}/3dgs \
         --lambda_normal_render_depth 0.01 \
         --lambda_normal_smooth 0.01 \
@@ -21,7 +27,7 @@ do
         -c output/dtu/${i}/3dgs/chkpnt30000.pth
 
     python train.py --eval \
-        -s ${root_dir}${i} \
+        -s "${root_dir}${i}" \
         -m output/dtu/${i}/neilf \
         -c output/dtu/${i}/3dgs/chkpnt30000.pth \
         --save_training_vis \
@@ -41,7 +47,11 @@ do
         -t neilf --sample_num 32 \
         --save_training_vis_iteration 200 \
         --lambda_env_smooth 0.01 \
-        --env_resolution 16 --env_lr 0.1 --roughness_lr 0.01
+        --env_resolution 16 --env_lr 0.1 --roughness_lr 0.01 \
+        --albedo_dir "${ALBEDO_DIR}" \
+        --specular_dir "${SPECULAR_DIR}" \
+        --lambda_albedo ${LAMBDA_ALBEDO} \
+        --lambda_specular ${LAMBDA_SPECULAR}
 
     python eval_nvs.py --eval \
         -m output/dtu/${i}/neilf \

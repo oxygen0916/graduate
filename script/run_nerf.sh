@@ -1,11 +1,11 @@
 #!/bin/bash
 
-root_dir="datasets/nerf_synthetic/"
+root_dir="../graduate datasets/nerf_synthetic/"
 list="chair drums ficus hotdog lego materials mic ship"
 
 for i in $list; do
     python train.py --eval \
-        -s datasets/nerf_synthetic/$i \
+        -s "${root_dir}$i" \
         -m output/NeRF_Syn/$i/3dgs \
         --lambda_normal_render_depth 0.01 \
         --lambda_normal_smooth 0.01 \
@@ -18,7 +18,7 @@ for i in $list; do
         -c output/NeRF_Syn/${i}/3dgs/chkpnt30000.pth
 
     python train.py --eval \
-        -s datasets/nerf_synthetic/$i/ \
+        -s "${root_dir}$i" \
         -m output/NeRF_Syn/$i/neilf \
         -c output/NeRF_Syn/$i/3dgs/chkpnt30000.pth \
         --save_training_vis \

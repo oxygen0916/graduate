@@ -10,3 +10,6 @@ datasets
 log
 point
 nvdiffrast
+torch_weights/
+torch_hub/
+lpips_weights/

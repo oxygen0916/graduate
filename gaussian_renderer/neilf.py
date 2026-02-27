@@ -1,10 +1,13 @@
 import math
+import os
+import glob
 import torch
 import numpy as np
 import torch.nn.functional as F
 from arguments import OptimizationParams
 from scene.gaussian_model import GaussianModel
 from scene.cameras import Camera
+from scene.utils import load_img_rgb
 from utils.sh_utils import eval_sh
 from utils.loss_utils import ssim, bilateral_smooth_loss, second_order_edge_aware_loss, tv_loss, first_order_edge_aware_loss, first_order_loss, first_order_edge_aware_norm_loss
 from utils.image_utils import psnr
@@ -119,6 +122,7 @@ def render_view(viewpoint_camera: Camera, pc: GaussianModel, pipe, bg_color: tor
     if is_training:
         features = torch.cat([depths, depths2, brdf_color, normal, base_color, roughness, 
                               extra_results["diffuse_light"], 
+                              extra_results["specular"],
                               extra_results["incident_visibility"].mean(-2)], dim=-1)
     else:
         features = torch.cat([depths, depths2, brdf_color, normal, base_color, roughness,
@@ -148,11 +152,13 @@ def render_view(viewpoint_camera: Camera, pc: GaussianModel, pipe, bg_color: tor
     feature_dict = {}
     if is_training:
         rendered_depth, rendered_depth2, rendered_pbr, rendered_normal, rendered_base_color, \
-            rendered_roughness, rendered_diffuse, rendered_visibility \
-            = rendered_feature.split([1, 1, 3, 3, 3, 1, 3, 1], dim=0)
+            rendered_roughness, rendered_diffuse, rendered_specular, rendered_visibility \
+            = rendered_feature.split([1, 1, 3, 3, 3, 1, 3, 3, 1], dim=0)
         feature_dict.update({"base_color": rgb_to_srgb(rendered_base_color),
+                             "albedo": rgb_to_srgb(rendered_base_color),
                              "roughness": rendered_roughness,
                              "diffuse": rgb_to_srgb(rendered_diffuse),
+                             "specular": rgb_to_srgb(rendered_specular),
                              "visibility": rendered_visibility
                              })
     else:
@@ -209,7 +215,33 @@ def render_view(viewpoint_camera: Camera, pc: GaussianModel, pipe, bg_color: tor
     return results
 
 
-def calculate_loss(viewpoint_camera, pc, results, opt, direct_light_env_light):
+def _load_intrinsic_gt(albedo_dir, specular_dir, image_name, image_size, device):
+    """Load albedo and specular GT from IntrinsicAnything outputs (run_out_albedo, run_out_specular)."""
+    gt_albedo, gt_specular = None, None
+    if albedo_dir:
+        matches = glob.glob(os.path.join(albedo_dir, "**", image_name + ".png"))
+        if matches:
+            albedo_img = load_img_rgb(matches[0])
+            gt_albedo = torch.from_numpy(albedo_img).float().to(device)  # [H, W, 3]
+            if len(gt_albedo.shape) == 2:
+                gt_albedo = gt_albedo.unsqueeze(-1).expand(-1, -1, 3)
+            if gt_albedo.shape[:2] != image_size:
+                gt_albedo = gt_albedo.permute(2, 0, 1).unsqueeze(0)
+                gt_albedo = F.interpolate(gt_albedo, size=image_size, mode='bilinear', align_corners=False)[0].permute(1, 2, 0)
+    if specular_dir:
+        matches = glob.glob(os.path.join(specular_dir, "**", image_name + ".png"))
+        if matches:
+            spec_img = load_img_rgb(matches[0])
+            gt_specular = torch.from_numpy(spec_img).float().to(device)  # [H, W, 3]
+            if len(gt_specular.shape) == 2:
+                gt_specular = gt_specular.unsqueeze(-1).expand(-1, -1, 3)
+            if gt_specular.shape[:2] != image_size:
+                gt_specular = gt_specular.permute(2, 0, 1).unsqueeze(0)
+                gt_specular = F.interpolate(gt_specular, size=image_size, mode='bilinear', align_corners=False)[0].permute(1, 2, 0)
+    return gt_albedo, gt_specular
+
+
+def calculate_loss(viewpoint_camera, pc, results, opt, direct_light_env_light, dict_params=None):
     tb_dict = {
         "num_points": pc.get_xyz.shape[0],
     }
@@ -218,9 +250,10 @@ def calculate_loss(viewpoint_camera, pc, results, opt, direct_light_env_light):
     rendered_normal = results["normal"]
     rendered_pbr = results["pbr"]
     rendered_opacity = results["opacity"]
-    rendered_base_color = results["base_color"]
+    # Use albedo (base_color) and specular from IntrinsicAnything outputs
+    rendered_albedo = results["base_color"]
     rendered_roughness = results["roughness"]
-    rendered_diffuse = results["diffuse"]
+    rendered_specular = results["specular"]
 
     gt_image = viewpoint_camera.original_image.cuda()
     Ll1 = F.l1_loss(rendered_image, gt_image)
@@ -281,23 +314,37 @@ def calculate_loss(viewpoint_camera, pc, results, opt, direct_light_env_light):
 
     if opt.lambda_base_color_smooth > 0:
         image_mask = viewpoint_camera.image_mask.cuda()
-        loss_base_color_smooth = first_order_edge_aware_loss(rendered_base_color * image_mask, gt_image)
-        # loss_base_color_smooth = second_order_edge_aware_loss(rendered_base_color * image_mask, gt_image)
+        loss_base_color_smooth = first_order_edge_aware_loss(rendered_albedo * image_mask, gt_image)
         tb_dict["loss_base_color_smooth"] = loss_base_color_smooth.item()
         loss = loss + opt.lambda_base_color_smooth * loss_base_color_smooth
 
     if opt.lambda_roughness_smooth > 0:
         image_mask = viewpoint_camera.image_mask.cuda()
         loss_roughness_smooth = first_order_edge_aware_loss(rendered_roughness * image_mask, gt_image)
-        # loss_roughness_smooth = second_order_edge_aware_loss(rendered_roughness * image_mask, gt_image)
         tb_dict["loss_roughness_smooth"] = loss_roughness_smooth.item()
         loss = loss + opt.lambda_roughness_smooth * loss_roughness_smooth
-    
-    
+
+    # Albedo and specular supervision from IntrinsicAnything (run_out_albedo, run_out_specular)
+    dict_params = dict_params or {}
+    albedo_dir = dict_params.get("albedo_dir")
+    specular_dir = dict_params.get("specular_dir")
+    if (albedo_dir or specular_dir) and viewpoint_camera.image_name:
+        image_size = (rendered_albedo.shape[0], rendered_albedo.shape[1])
+        gt_albedo, gt_specular = _load_intrinsic_gt(
+            albedo_dir, specular_dir, viewpoint_camera.image_name, image_size, rendered_albedo.device)
+        image_mask = viewpoint_camera.image_mask.cuda()
+        if opt.lambda_albedo > 0 and gt_albedo is not None:
+            loss_albedo = F.l1_loss(rendered_albedo * image_mask, gt_albedo * image_mask)
+            tb_dict["loss_albedo"] = loss_albedo.item()
+            loss = loss + opt.lambda_albedo * loss_albedo
+        if opt.lambda_specular > 0 and gt_specular is not None:
+            loss_specular = F.l1_loss(rendered_specular * image_mask, gt_specular * image_mask)
+            tb_dict["loss_specular"] = loss_specular.item()
+            loss = loss + opt.lambda_specular * loss_specular
+
     if opt.lambda_light_smooth > 0:
         image_mask = viewpoint_camera.image_mask.cuda()
-        loss_light_smooth = first_order_edge_aware_loss(rendered_diffuse * image_mask, rendered_normal)
-        # loss_light_smooth = second_order_edge_aware_loss(rendered_diffuse * image_mask, gt_image)
+        loss_light_smooth = first_order_edge_aware_loss(rendered_specular * image_mask, rendered_normal)
         tb_dict["loss_light_smooth"] = loss_light_smooth.item()
         loss = loss + opt.lambda_light_smooth * loss_light_smooth
         
@@ -329,7 +376,9 @@ def render_neilf(viewpoint_camera: Camera, pc: GaussianModel, pipe, bg_color: to
                           scaling_modifier, override_color, is_training, dict_params)
 
     if is_training:
-        loss, tb_dict = calculate_loss(viewpoint_camera, pc, results, opt, direct_light_env_light=dict_params['env_light'])
+        loss, tb_dict = calculate_loss(viewpoint_camera, pc, results, opt,
+                                       direct_light_env_light=dict_params['env_light'],
+                                       dict_params=dict_params)
         results["tb_dict"] = tb_dict
         results["loss"] = loss
 

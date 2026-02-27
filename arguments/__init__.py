@@ -129,6 +129,8 @@ class OptimizationParams(ParamGroup):
         self.lambda_base_color_smooth = 0.0
         self.lambda_roughness_smooth = 0.0
         self.lambda_light_smooth = 0.0
+        self.lambda_albedo = 0.0
+        self.lambda_specular = 0.0
         self.lambda_visibility_smooth = 0.0
         self.lambda_visibility = 0.0
         self.lambda_env_smooth = 0.0

@@ -71,6 +71,13 @@ def training(dataset: ModelParams, opt: OptimizationParams, pipe: PipelineParams
             direct_env_light.training_setup(opt)
             pbr_kwargs["env_light"] = direct_env_light
 
+        if args.albedo_dir and os.path.exists(args.albedo_dir):
+            pbr_kwargs["albedo_dir"] = os.path.abspath(args.albedo_dir)
+            print(f"Using albedo GT from: {pbr_kwargs['albedo_dir']}")
+        if args.specular_dir and os.path.exists(args.specular_dir):
+            pbr_kwargs["specular_dir"] = os.path.abspath(args.specular_dir)
+            print(f"Using specular GT from: {pbr_kwargs['specular_dir']}")
+
     """ Prepare render function and bg"""
     render_fn = render_fn_dict[args.type]
     bg_color = [1, 1, 1] if dataset.white_background else [0, 0, 0]
@@ -395,6 +402,10 @@ if __name__ == "__main__":
     parser.add_argument("--quiet", action="store_true")
     parser.add_argument("--checkpoint_interval", type=int, default=5000)
     parser.add_argument("-c", "--checkpoint", type=str, default=None)
+    parser.add_argument("--albedo_dir", type=str, default=None,
+                        help="Path to IntrinsicAnything run_out_albedo for albedo GT supervision")
+    parser.add_argument("--specular_dir", type=str, default=None,
+                        help="Path to IntrinsicAnything run_out_specular for specular GT supervision")
     args = parser.parse_args(sys.argv[1:])
     print(f"Current model path: {args.model_path}")
     print(f"Current rendering type:  {args.type}")

@@ -61,7 +61,15 @@ class Scene:
             scene_info = sceneLoadTypeCallbacks["NeILF"](args.source_path, args.white_background, args.eval,
                                                          debug=args.debug_cuda)
         else:
-            assert False, "Could not recognize scene type!"
+            path_hint = os.path.abspath(args.source_path)
+            raise FileNotFoundError(
+                f"Could not recognize scene type! Source path: {path_hint}\n"
+                f"Expected one of:\n"
+                f"  - Colmap: {path_hint}/sparse\n"
+                f"  - Blender/Synthetic4Relight: {path_hint}/transforms_train.json\n"
+                f"  - NeILF/DTU: {path_hint}/inputs/sfm_scene.json\n"
+                f"Please ensure the dataset exists and has the correct structure."
+            )
 
         if not self.loaded_iter:
             with open(scene_info.ply_path, 'rb') as src_file, open(os.path.join(self.model_path, "input.ply"),

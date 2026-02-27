@@ -1,12 +1,15 @@
 from typing import Sequence
 
 from itertools import chain
+import urllib.error
 
 import torch
 import torch.nn as nn
 from torchvision import models
 
 from .utils import normalize_activation
+
+
 
 
 def get_network(net_type: str):
@@ -67,7 +70,11 @@ class SqueezeNet(BaseNet):
     def __init__(self):
         super(SqueezeNet, self).__init__()
 
-        self.layers = models.squeezenet1_1(True).features
+        try:
+            self.layers = models.squeezenet1_1(True).features
+        except (urllib.error.URLError, OSError):
+            print("[LPIPS] SqueezeNet download failed, using without pretrained weights (offline)")
+            self.layers = models.squeezenet1_1(False).features
         self.target_layers = [2, 5, 8, 10, 11, 12, 13]
         self.n_channels_list = [64, 128, 256, 384, 384, 512, 512]
 
@@ -78,7 +85,11 @@ class AlexNet(BaseNet):
     def __init__(self):
         super(AlexNet, self).__init__()
 
-        self.layers = models.alexnet(True).features
+        try:
+            self.layers = models.alexnet(True).features
+        except (urllib.error.URLError, OSError):
+            print("[LPIPS] AlexNet download failed, using without pretrained weights (offline)")
+            self.layers = models.alexnet(False).features
         self.target_layers = [2, 5, 8, 10, 12]
         self.n_channels_list = [64, 192, 384, 256, 256]
 
@@ -89,7 +100,11 @@ class VGG16(BaseNet):
     def __init__(self):
         super(VGG16, self).__init__()
 
-        self.layers = models.vgg16(weights=models.VGG16_Weights.IMAGENET1K_V1).features
+        try:
+            self.layers = models.vgg16(weights=models.VGG16_Weights.IMAGENET1K_V1).features
+        except (urllib.error.URLError, OSError) as e:
+            print(f"[LPIPS] VGG16 download failed ({e}), using without pretrained weights (offline)")
+            self.layers = models.vgg16(weights=None).features
         self.target_layers = [4, 9, 16, 23, 30]
         self.n_channels_list = [64, 128, 256, 512, 512]
 

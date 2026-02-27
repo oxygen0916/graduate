@@ -1,0 +1,32 @@
+================================================================================
+                         虚拟环境更新日志
+================================================================================
+
+日期: 2025年12月5日
+
+更新内容: 虚拟环境目录重命名
+  - 从: venv/
+  - 至: Relightable3DGaussian/
+
+修改的文件:
+  1. Relightable3DGaussian/bin/activate
+  2. Relightable3DGaussian/bin/activate.csh
+  3. Relightable3DGaussian/bin/activate.fish
+  4. Relightable3DGaussian/bin/activate.nu
+  5. activate_env.sh
+  6. SETUP_README_CN.md
+  7. 快速开始.md
+  8. 环境配置总结.txt
+
+更新内容: 将所有文档和脚本中对 venv 的引用更新为 Relightable3DGaussian
+
+验证结果: ✓ 所有功能正常
+  - ✓ 虚拟环境可以正常激活
+  - ✓ PyTorch 1.12.1+cu102 正常工作
+  - ✓ CUDA 支持正常
+  - ✓ 所有编译的扩展 (simple_knn, bvh_tracing, r3dg_rasterization) 正常工作
+
+================================================================================
+
+
+
